@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <title>ChessVizor</title>
+    <link rel="stylesheet" href="https://unpkg.com/@chrisoakman/chessboardjs@1.0.0/dist/chessboard-1.0.0.min.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='logo_white.png') }}">
+    
+    <script src="https://code.jquery.com/jquery-3.5.1.min.js"></script>
+    <script src="https://unpkg.com/@chrisoakman/chessboardjs@1.0.0/dist/chessboard-1.0.0.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+</head>
+<body class="light-theme"> <div id="setup-modal" class="modal-overlay">
+        <div class="modal-content">
+            <img src="{{ url_for('static', filename='logo_white.png') }}" class="modal-logo" id="modal-logo">
+            <h2>ChessVizor</h2>
+            <div class="setup-section">
+                <label>Oynadığın Renk:</label>
+                <div class="toggle-group">
+                    <button class="toggle-btn" id="btn-white" onclick="setSide('white')"><i class="fa-solid fa-chess-king"></i></button>
+                    <button class="toggle-btn selected" id="btn-black" onclick="setSide('black')"><i class="fa-regular fa-chess-king"></i></button>
+                </div>
+            </div>
+            <div class="setup-section">
+                <label>Kuvvet: <span id="lvl-disp">1</span></label>
+                <input type="range" min="1" max="8" value="1" class="slider" id="level-slider" oninput="document.getElementById('lvl-disp').innerText=this.value">
+            </div>
+            
+            <div class="setup-section">
+                <label><i class="fa-solid fa-clock"></i> Süre Kontrolü</label>
+                
+                <div class="time-presets-grid">
+                    <button class="time-btn" onclick="selectTimePreset(1, 0)">1+0<br><span>Bullet</span></button>
+                    <button class="time-btn" onclick="selectTimePreset(3, 0)">3+0<br><span>Blitz</span></button>
+                    <button class="time-btn" onclick="selectTimePreset(3, 2)">3+2<br><span>Blitz</span></button>
+                    <button class="time-btn selected" onclick="selectTimePreset(10, 0)" id="default-time-btn">10+0<br><span>Rapid</span></button>
+                    <button class="time-btn" onclick="selectTimePreset(10, 5)">10+5<br><span>Rapid</span></button>
+                    <button class="time-btn" onclick="selectTimePreset(30, 0)">30+0<br><span>Classical</span></button>
+                    <button class="time-btn" onclick="selectTimePreset('custom')"><i class="fa-solid fa-sliders"></i><br><span>Özel</span></button>
+                    <button class="time-btn" onclick="selectTimePreset('inf')"><i class="fa-solid fa-infinity"></i><br><span>Süresiz</span></button>
+                </div>
+
+                <div id="custom-time-wrapper" class="custom-time-box hidden">
+                    <div class="input-group">
+                        <label>Dakika</label>
+                        <input type="number" id="custom-min" value="10" min="1">
+                    </div>
+                    <div class="input-group">
+                        <label>Saniye Ekleme</label>
+                        <input type="number" id="custom-inc" value="0" min="0">
+                    </div>
+                </div>
+
+                <input type="hidden" id="final-time-min" value="10">
+                <input type="hidden" id="final-time-inc" value="0">
+                <input type="hidden" id="final-time-active" value="true">
+            </div>
+
+            <button onclick="startGame()" class="btn btn-success btn-lg">OYUNA BAŞLA</button>
+        </div>
+    </div>
+
+    <nav class="navbar">
+        <div class="logo-container">
+            <img src="{{ url_for('static', filename='logo_white.png') }}" alt="Logo" class="logo" id="nav-logo">
+            <h1>ChessVizor</h1>
+        </div>
+        <button class="theme-btn" onclick="toggleTheme()" title="Karanlık/Aydınlık Mod">
+            <i class="fa-solid fa-moon" id="theme-icon"></i>
+        </button>
+    </nav>
+
+    <div class="main-container">
+        <div class="panel left-panel">
+            <div class="panel-header">
+                <h3><i class="fa-solid fa-camera"></i> Kamera Gözü</h3>
+                <button onclick="resetCalibration()" class="btn btn-warning btn-sm">Kalibrasyon Sıfırla</button>
+            </div>
+            <div class="camera-wrapper" id="camera-container" style="position: relative;">
+                <img id="video-stream" src="{{ url_for('video_feed') }}" alt="Kamera" style="width: 600px;">
+                <div id="video-overlay">
+                    <div id="overlay-text"></div>
+                    <div id="rect-container"></div>
+                </div>
+            </div>
+            <p class="instruction" id="calib-text">Oyun bekleniyor...</p>
+        </div>
+
+        <div class="panel right-panel">
+            <div class="player-info top">
+                <div class="name"><i class="fa-solid fa-robot"></i> <span id="ai-name">Stockfish</span></div>
+                <div class="timer" id="timer-top">--:--</div>
+            </div>
+
+            <div class="board-layout">
+                <div class="eval-bar-container" id="eval-container" style="display:none;">
+                    <div id="eval-bar-fill" style="height: 50%;"></div>
+                </div>
+                
+                <div style="position: relative;">
+                    <div id="myBoard" style="width: 600px"></div>
+                    <svg id="arrow-layer" width="600" height="600" style="position:absolute; top:0; left:0; pointer-events:none; z-index: 1000;"></svg>
+                </div>
+                
+                <div class="history-panel">
+                    <div class="history-header">Hamleler (Analiz)</div>
+                    <div class="history-list">
+                        <table class="move-table"><tbody id="move-table-body"></tbody></table>
+                    </div>
+                    
+                    <div class="control-bar" id="game-controls">
+                        <button class="ctrl-btn" onclick="undoMove()" title="Geri Al"><i class="fa-solid fa-arrow-rotate-left"></i></button>
+                        
+                        <div style="position: relative; flex:1;">
+                            <button class="ctrl-btn" onclick="toggleConfirm('draw-confirm')" title="Beraberlik" style="width:100%">½</button>
+                            <div id="draw-confirm" class="confirm-popup" style="display:none;">
+                                <span>Emin misin?</span>
+                                <button class="btn-mini-yes" onclick="offerDraw()"><i class="fa-solid fa-check"></i></button>
+                                <button class="btn-mini-no" onclick="toggleConfirm('draw-confirm')"><i class="fa-solid fa-xmark"></i></button>
+                            </div>
+                        </div>
+
+                        <div style="position: relative; flex:1;">
+                            <button class="ctrl-btn" onclick="toggleConfirm('resign-confirm')" title="Terk Et" style="width:100%"><i class="fa-solid fa-flag"></i></button>
+                            <div id="resign-confirm" class="confirm-popup" style="display:none;">
+                                <span>Terk et?</span>
+                                <button class="btn-mini-yes" onclick="resignGame()"><i class="fa-solid fa-check"></i></button>
+                                <button class="btn-mini-no" onclick="toggleConfirm('resign-confirm')"><i class="fa-solid fa-xmark"></i></button>
+                            </div>
+                        </div>
+
+                        <button class="ctrl-btn" onclick="goToLive()" title="Canlı / Son Hamle" style="color: #4caf50;"><i class="fa-solid fa-forward-step"></i></button>
+                        <button class="ctrl-btn" onclick="flipBoard()" title="Tahtayı Döndür" style="color: #2196F3;"><i class="fa-solid fa-retweet"></i></button>
+                    </div>
+
+                    <div class="control-bar" id="analysis-controls" style="display:none;">
+                        <button class="ctrl-btn" onclick="prevMove()" title="Geri"><i class="fa-solid fa-chevron-left"></i></button>
+                        <button class="ctrl-btn" onclick="nextMove()" title="İleri"><i class="fa-solid fa-chevron-right"></i></button>
+                        <button class="ctrl-btn" id="analyze-btn" onclick="toggleAnalysis()" title="Analiz Et"><i class="fa-solid fa-microscope"></i></button>
+                        <button class="ctrl-btn" onclick="openNewGameMenu()" title="Yeni Oyun" style="color: #4caf50;"><i class="fa-solid fa-plus"></i></button>
+                        <button class="ctrl-btn" onclick="flipBoard()" title="Tahtayı Döndür" style="color: #2196F3;"><i class="fa-solid fa-retweet"></i></button>
+                    </div>
+
+                </div>
+            </div>
+
+            <div class="player-info bottom">
+                <div class="name"><i class="fa-solid fa-user"></i> Siz</div>
+                <div class="timer" id="timer-bottom">--:--</div>
+            </div>
+            
+            <div class="scoreboard-compact">
+                <div class="score-row">
+                    <span class="score-label">Stockfish</span>
+                    <span class="score-val" id="score-ai">0</span>
+                    <div class="match-history-inline" id="history-ai"></div>
+                </div>
+                <div class="score-divider"></div>
+                <div class="score-row">
+                    <span class="score-label">Siz</span>
+                    <span class="score-val" id="score-human">0</span>
+                    <div class="match-history-inline" id="history-human"></div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <script src="{{ url_for('static', filename='script.js') }}"></script>
+</body>
+</html>
